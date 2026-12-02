@@ -1,39 +1,35 @@
-# Self-Hosted LLM Pull-Request Assistant: Interactive Architecture Demo
+# Self-Hosted LLM Pull-Request Assistant: Interactive Demo
 
-> **Simulated demo:** every model output, tool result, score and metric on the page is hard-coded and illustrative. They are **not** real model results.
+> **Simulated demo:** all model outputs, tool results, scores and metrics are hard-coded and illustrative. They are **not** real model results.
 
-This is a single-file interactive demo that accompanies the report *"Design and Evaluation of a Self-Hosted LLM Pull-Request Assistant for Code Review and Documentation Drift"*. It steps through the proposed review pipeline on a sample Python pull request:
+This demo walks through the architecture proposed in the report *"Design and Evaluation of a Self-Hosted LLM Pull-Request Assistant for Code Review and Documentation Drift"*, using a sample Python pull request that adds a `status` filter to a database query.
 
-1. **Pull request opened**: a sample diff (Python) with syntax highlighting.
-2. **Context builder (RAG)**: retrieved chunks (a caller, a related test, the docstring and a style rule), each with a relevance score and its retrieval method (BM25 or embedding).
-3. **Grounding tools**: mock linter, type-checker, Semgrep (an SQL-injection finding) and test-suite output.
-4. **Generator** (Qwen2.5-Coder-14B + QLoRA adapter): five draft review comments (two of them weak or wrong), a suggested fix and a doc-drift flag with a drafted docstring.
-5. **Critic pass**: confidence scores and an adjustable threshold (default 0.7). A package-registry check rejects a fix that imports a package that does not exist.
-6. **Human reviewer gate**: inline comments labelled "AI", each with Accept / Edit / Reject. Nothing auto-merges, and each decision is logged as future QLoRA training data.
+## The pipeline
 
-Other features:
+Click **Run review** to animate the six stages:
 
-- **Low-coverage banner:** turning off retrieval or tools shows "Low coverage: manual review required", because a missing comment is not approval.
-- **Ablation panel:** switch between Base prompt, + RAG, + tools and + QLoRA + critic. The panel shows illustrative precision and seeded-defect recall for each setting, plus live counts for this PR.
-- **Side panel:** a 1–2 sentence explanation of each stage.
+1. **Pull request opened:** the PR diff, with syntax highlighting.
+2. **Context builder (RAG):** a retrieved caller, related test, docstring and style rule, each with a relevance score labelled BM25 or embedding.
+3. **Grounding tools:** linter, type-checker, Semgrep and test-suite output. Semgrep flags an SQL injection from a string-formatted query.
+4. **Generator** (Qwen2.5-Coder-14B + QLoRA adapter): five draft comments (two weak or wrong), a suggested fix, and a doc-drift flag with a drafted docstring update, because a new parameter was added without updating the docstring.
+5. **Critic pass:** drops drafts below an adjustable confidence threshold (default 0.7). A package-registry check rejects a fix that imports a non-existent package.
+6. **Human reviewer gate:** surviving comments appear inline, labelled "AI", with Accept, Edit and Reject buttons. Nothing auto-merges, and each decision is logged as future QLoRA training data.
 
-## How to open it
+## Things to try
 
-There is no build step and nothing to install. Open `index.html` in any modern browser by double-clicking it. The page makes no network requests.
+- **Turn off retrieval or tools** to see the "Low coverage: manual review required" banner, because fewer comments do not mean the code is safe.
+- **Move the threshold slider** to change which drafts survive.
+- **Switch ablation settings** (Base prompt / + RAG / + tools / + QLoRA + critic) to compare comments and illustrative precision and seeded-defect recall.
+- **Read the side panel** for a short explanation of each stage.
 
-## Editing the data
+## Opening the demo
 
-All content lives in the `DEMO` object at the top of the `<script>` in `index.html`. This includes the diff, the retrieved chunks, tool outputs, drafts, confidence scores and ablation numbers. Edit it and refresh the page.
+Open `index.html` in any modern browser. It is one file of plain HTML, CSS and JavaScript, with no build step, dependencies or network calls.
 
-## Hosting (GitHub Pages)
+## Editing the content
 
-1. Commit and push `index.html` and `README.md` to the `main` branch.
-2. On GitHub, open **Settings → Pages**.
-3. Under **Build and deployment**, set **Source** to *Deploy from a branch*, then choose **Branch:** `main`, folder `/ (root)`, and click **Save**.
-4. After about a minute the site is live at `https://<your-username>.github.io/<repo-name>/`.
-
-The repository must be public to use Pages on a free GitHub account.
+All data is in the `DEMO` object at the top of the `<script>` in `index.html`. Edit it and refresh the page.
 
 ## Accessibility
 
-The page is keyboard navigable, uses visible focus outlines, ARIA live regions for run status, and text colours chosen for WCAG AA contrast. Animations are shortened when the browser's reduced-motion setting is on.
+Keyboard navigable, with visible focus outlines and good contrast, and laid out for laptop and mobile. Animations are shortened when reduced motion is on.
