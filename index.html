@@ -1,0 +1,854 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Self-Hosted LLM PR Assistant: Architecture Demo (Simulated)</title>
+<meta name="description" content="Interactive, simulated walkthrough of a self-hosted LLM pull-request assistant for code review and documentation drift.">
+<style>
+  :root {
+    --bg: #f6f8fa; --surface: #ffffff; --text: #1f2328; --muted: #57606a; --border: #d0d7de;
+    --accent: #0a58a8; --accent-weak: #e7f1fb;
+    --ok: #1a7f37; --ok-bg: #dafbe1; --warn: #7a4d00; --warn-bg: #fff4c2; --bad: #b42318; --bad-bg: #ffebe9;
+    --ai: #6639ba; --ai-bg: #f5eefe;
+    --add-bg: #e6ffec; --add-ln: #ccffd8; --del-bg: #ffebe9; --del-ln: #ffd7d5;
+    --radius: 10px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { transition: none !important; animation: none !important; } }
+  body { margin: 0; font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color: var(--text); background: var(--bg); }
+  a { color: var(--accent); }
+  code, pre { font-family: var(--mono); font-size: 0.86rem; }
+  :focus-visible { outline: 3px solid #1f6feb; outline-offset: 2px; border-radius: 4px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .skip { position: absolute; left: -999px; top: 0; background: #fff; padding: 8px 12px; z-index: 10; }
+  .skip:focus { left: 8px; top: 8px; }
+
+  .sim-banner { background: #24292f; color: #fff; text-align: center; padding: 8px 16px; font-size: 0.92rem; }
+  .sim-banner strong { color: #ffd33d; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 0 20px; }
+  header.top { background: var(--surface); border-bottom: 1px solid var(--border); padding: 22px 0 18px; }
+  header.top h1 { margin: 0 0 4px; font-size: clamp(1.3rem, 2.6vw, 1.75rem); line-height: 1.25; }
+  header.top p { margin: 0; color: var(--muted); max-width: 70ch; }
+
+  .coverage { display: none; background: var(--warn-bg); border-bottom: 1px solid #e3c463; color: var(--warn); }
+  .coverage.on { display: block; }
+  .coverage .wrap { padding-top: 12px; padding-bottom: 12px; display: flex; gap: 12px; align-items: flex-start; }
+  .coverage .icon { font-size: 1.3rem; line-height: 1.2; }
+  .coverage strong { color: #5c3a00; }
+
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; padding-top: 20px; padding-bottom: 40px; align-items: start; }
+  @media (max-width: 980px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+
+  .controls { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; display: flex; flex-wrap: wrap; gap: 14px 20px; align-items: center; margin-bottom: 18px; }
+  .btn { font: inherit; font-size: 0.95rem; border: 1px solid var(--border); background: #f6f8fa; color: var(--text); padding: 8px 14px; border-radius: 8px; cursor: pointer; font-weight: 600; }
+  .btn:hover { background: #eef1f4; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: #084a8f; }
+  .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  .btn.sm { padding: 4px 10px; font-size: 0.85rem; }
+  .btn.ok { color: var(--ok); border-color: #9fd3ad; background: #fff; }
+  .btn.bad { color: var(--bad); border-color: #f0aaa4; background: #fff; }
+  .toggles { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; }
+  .toggles legend { font-size: 0.8rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; padding: 0; margin-bottom: 4px; }
+  .toggles label { display: inline-flex; gap: 6px; align-items: center; font-size: 0.95rem; cursor: pointer; }
+  input[type=checkbox], input[type=radio] { width: 18px; height: 18px; accent-color: var(--accent); }
+  .slider { display: flex; align-items: center; gap: 8px; font-size: 0.95rem; }
+  .slider input { accent-color: var(--accent); width: 150px; }
+  .slider output { font-family: var(--mono); font-weight: 700; min-width: 3.2ch; }
+  .run-status { flex-basis: 100%; margin: 0; font-size: 0.9rem; color: var(--muted); }
+
+  /* Pipeline */
+  .pipeline { list-style: none; margin: 0; padding: 0; position: relative; }
+  .stage { position: relative; padding-left: 52px; margin-bottom: 18px; }
+  .stage::before { content: ""; position: absolute; left: 19px; top: 40px; bottom: -18px; width: 2px; background: var(--border); }
+  .stage:last-child::before { display: none; }
+  .stage .num { position: absolute; left: 0; top: 6px; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; background: var(--surface); border: 2px solid var(--border); color: var(--muted); }
+  .stage[data-status=running] .num { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 0 4px var(--accent-weak); }
+  .stage[data-status=done] .num { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .stage[data-status=skipped] .num { background: var(--warn-bg); border-color: #d4a72c; color: var(--warn); }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  .stage[data-status=running] .card { border-color: var(--accent); }
+  .card-h { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--border); background: #fbfcfd; flex-wrap: wrap; }
+  .card-h h2 { margin: 0; font-size: 1.05rem; }
+  .card-h .tag { font-size: 0.82rem; color: var(--muted); }
+  .card-b { padding: 14px 16px; }
+  .placeholder { color: var(--muted); font-style: italic; margin: 0; }
+  .chip { display: inline-block; font-size: 0.75rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; border: 1px solid transparent; white-space: nowrap; letter-spacing: .02em; }
+  .chip.waiting { background: #eef1f4; color: var(--muted); }
+  .chip.running { background: var(--accent-weak); color: var(--accent); border-color: #a8cdf0; }
+  .chip.done { background: var(--ok-bg); color: var(--ok); }
+  .chip.skipped, .chip.warn { background: var(--warn-bg); color: var(--warn); }
+  .chip.bad { background: var(--bad-bg); color: var(--bad); }
+  .chip.ok { background: var(--ok-bg); color: var(--ok); }
+  .chip.info { background: var(--accent-weak); color: var(--accent); }
+  .chip.ai { background: var(--ai); color: #fff; }
+  .chip.muted { background: #eef1f4; color: var(--muted); }
+  .chip.drift { background: #fff1e5; color: #953800; }
+  .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid #a8cdf0; border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .reveal { animation: fade .35s ease-out; }
+  @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  .note { font-size: 0.9rem; color: var(--muted); margin: 0 0 10px; }
+  .skip-box { background: var(--warn-bg); color: var(--warn); border: 1px solid #e3c463; border-radius: 8px; padding: 10px 12px; margin: 0; }
+
+  /* PR header + diff */
+  .pr-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; margin-bottom: 10px; }
+  .pr-meta .title { font-weight: 700; font-size: 1.02rem; }
+  .pr-meta .sub { color: var(--muted); font-size: 0.9rem; }
+  .file-h { font-family: var(--mono); font-size: 0.85rem; background: #f6f8fa; border: 1px solid var(--border); border-bottom: 0; border-radius: 8px 8px 0 0; padding: 6px 10px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .file-h .add { color: var(--ok); font-weight: 700; } .file-h .del { color: var(--bad); font-weight: 700; }
+  .diff-wrap { border: 1px solid var(--border); border-radius: 0 0 8px 8px; overflow: hidden; }
+  table.diff { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 0.84rem; }
+  table.diff td { padding: 0 8px; vertical-align: top; }
+  table.diff td.ln { width: 1%; min-width: 3ch; text-align: right; color: #6e7781; user-select: none; background: #f6f8fa; }
+  table.diff td.sign { width: 1%; user-select: none; color: var(--muted); }
+  table.diff td.code { white-space: pre-wrap; overflow-wrap: anywhere; }
+  table.diff tr.hunk td { background: var(--accent-weak); color: #0a3d75; padding: 3px 8px; }
+  table.diff tr.add td { background: var(--add-bg); } table.diff tr.add td.ln { background: var(--add-ln); }
+  table.diff tr.del td { background: var(--del-bg); } table.diff tr.del td.ln { background: var(--del-ln); }
+  table.diff tr.add td.sign { color: var(--ok); } table.diff tr.del td.sign { color: var(--bad); }
+  table.diff tr.thread td { background: #f6f8fa; padding: 8px; font-family: inherit; }
+  table.diff tr.hl td.code { box-shadow: inset 3px 0 0 var(--ai); }
+  .tk-k { color: #8a2bd1; font-weight: 600; } .tk-s { color: #0a3069; } .tk-c { color: #5f6b77; font-style: italic; } .tk-n { color: #0550ae; } .tk-f { color: #6639ba; font-weight: 600; }
+  pre.code { background: #f6f8fa; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  pre.out { background: #24292f; color: #e6edf3; border-radius: 8px; padding: 10px 12px; margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8rem; }
+
+  /* Lists of items */
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+  .item { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; background: #fff; }
+  .item + .item { margin-top: 10px; }
+  .grid2 .item + .item { margin-top: 0; }
+  .item-h { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+  .item-h .src { font-family: var(--mono); font-size: 0.82rem; overflow-wrap: anywhere; }
+  .item-title { font-weight: 650; margin: 4px 0; }
+  .item p { margin: 4px 0; }
+  .meter { display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 0.82rem; }
+  .bar { position: relative; flex: 1; height: 8px; background: #eaeef2; border-radius: 999px; min-width: 80px; }
+  .bar > span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: var(--accent); }
+  .bar.ok > span { background: var(--ok); } .bar.bad > span { background: var(--bad); }
+  .bar .thr { position: absolute; top: -4px; bottom: -4px; width: 2px; background: #24292f; }
+  .item.dropped { background: #fbfbfc; }
+  .item.dropped .item-title { text-decoration: line-through; color: var(--muted); }
+  .reason { font-size: 0.88rem; color: var(--muted); }
+  .evidence { margin: 6px 0 0; padding-left: 18px; font-size: 0.86rem; color: var(--muted); }
+  .kv { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.88rem; color: var(--muted); margin-bottom: 10px; }
+  .kv b { color: var(--text); font-weight: 600; }
+
+  /* Gate */
+  .gate-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .merge { display: inline-flex; gap: 8px; align-items: center; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font-size: 0.9rem; background: #f6f8fa; }
+  .counters { display: flex; gap: 8px; flex-wrap: wrap; }
+  .counter { border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; font-size: 0.88rem; background: #fff; }
+  .counter b { font-family: var(--mono); }
+  .ai-comment { border: 1px solid #d8c6f5; border-left: 4px solid var(--ai); background: #fff; border-radius: 8px; padding: 10px 12px; margin: 0; }
+  .ai-comment + .ai-comment { margin-top: 8px; }
+  .ai-comment h3 { font-size: 0.97rem; margin: 4px 0; outline: none; }
+  .ai-comment .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
+  .ai-comment textarea { width: 100%; min-height: 90px; font: inherit; font-size: 0.92rem; padding: 8px; border: 1px solid var(--border); border-radius: 6px; }
+  .ai-comment.decided-accept { border-left-color: var(--ok); }
+  .ai-comment.decided-reject { border-left-color: var(--bad); opacity: .85; }
+  .ai-comment.decided-edit { border-left-color: var(--accent); }
+  .log { margin-top: 12px; }
+  .log summary { cursor: pointer; font-weight: 600; }
+
+  /* Side */
+  .side { display: grid; gap: 18px; position: sticky; top: 12px; }
+  @media (max-width: 980px) { .side { position: static; } }
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
+  .panel h2 { font-size: 1rem; margin: 0 0 8px; }
+  .presets { border: 0; padding: 0; margin: 0 0 10px; display: grid; gap: 6px; }
+  .presets label { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; font-size: 0.93rem; }
+  .presets label:has(input:checked) { border-color: var(--accent); background: var(--accent-weak); }
+  table.metrics { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+  table.metrics th, table.metrics td { text-align: left; padding: 5px 6px; border-bottom: 1px solid #eaeef2; }
+  table.metrics td.num, table.metrics th.num { text-align: right; font-family: var(--mono); }
+  table.metrics tr.current td { background: var(--accent-weak); font-weight: 700; }
+  .illus { font-size: 0.8rem; color: var(--warn); background: var(--warn-bg); border-radius: 6px; padding: 6px 8px; margin: 8px 0 0; }
+  .live { font-size: 0.88rem; margin: 10px 0 0; }
+  .explain { list-style: none; margin: 0; padding: 0; counter-reset: s; }
+  .explain li { padding: 8px 8px 8px 36px; position: relative; border-radius: 8px; font-size: 0.9rem; }
+  .explain li::before { counter-increment: s; content: counter(s); position: absolute; left: 6px; top: 8px; width: 22px; height: 22px; border-radius: 50%; background: #eef1f4; color: var(--muted); display: grid; place-items: center; font-size: 0.78rem; font-weight: 700; }
+  .explain li[aria-current=step] { background: var(--accent-weak); }
+  .explain li[aria-current=step]::before { background: var(--accent); color: #fff; }
+  .explain a { font-weight: 650; text-decoration: none; }
+  .explain a:hover { text-decoration: underline; }
+  .explain p { margin: 2px 0 0; color: var(--muted); }
+  footer { color: var(--muted); font-size: 0.85rem; padding: 0 0 30px; }
+  @media (max-width: 560px) { .wrap { padding: 0 12px; } .stage { padding-left: 38px; } .stage .num { width: 30px; height: 30px; font-size: .85rem; } .stage::before { left: 14px; top: 34px; } .card-b, .card-h { padding-left: 12px; padding-right: 12px; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#pipeline">Skip to pipeline</a>
+<div class="sim-banner" role="note"><strong>Simulated demo:</strong> outputs are illustrative, not real model results</div>
+
+<header class="top">
+  <div class="wrap">
+    <h1>Self-Hosted LLM Pull-Request Assistant</h1>
+    <p>Architecture walkthrough for code review and documentation-drift detection: retrieval, grounding tools, a QLoRA-tuned generator, a critic pass and a human reviewer gate.</p>
+  </div>
+</header>
+
+<div id="coverage" class="coverage" role="status" aria-live="polite"></div>
+
+<main class="wrap layout">
+  <div>
+    <section class="controls" aria-label="Run controls">
+      <button id="run" class="btn primary" type="button">Run review</button>
+      <button id="reset" class="btn" type="button">Reset</button>
+      <fieldset class="toggles">
+        <legend>Pipeline components</legend>
+        <label><input type="checkbox" id="t-rag" checked> Retrieval (RAG)</label>
+        <label><input type="checkbox" id="t-tools" checked> Grounding tools</label>
+        <label><input type="checkbox" id="t-critic" checked> QLoRA adapter + critic</label>
+      </fieldset>
+      <div class="slider">
+        <label for="threshold">Critic threshold</label>
+        <input type="range" id="threshold" min="0.3" max="0.95" step="0.05" value="0.7" aria-describedby="thr-help">
+        <output id="threshold-out" for="threshold">0.70</output>
+        <span id="thr-help" class="sr-only">Drafts with confidence below this value are dropped by the critic.</span>
+      </div>
+      <p id="run-status" class="run-status" aria-live="polite">Ready. Click “Run review” to step through the pipeline.</p>
+    </section>
+
+    <ol id="pipeline" class="pipeline" aria-label="Review pipeline stages"></ol>
+  </div>
+
+  <aside class="side" aria-label="Ablation and stage explanations">
+    <section class="panel" aria-labelledby="abl-h">
+      <h2 id="abl-h">Ablation</h2>
+      <fieldset class="presets" id="presets">
+        <legend class="sr-only">Pipeline configuration preset</legend>
+      </fieldset>
+      <table class="metrics" aria-describedby="abl-note">
+        <caption class="sr-only">Illustrative precision and seeded-defect recall per configuration</caption>
+        <thead><tr><th scope="col">Setting</th><th scope="col" class="num">Precision</th><th scope="col" class="num">Recall</th></tr></thead>
+        <tbody id="metrics-body"></tbody>
+      </table>
+      <p class="live" id="live-metrics"></p>
+      <p class="illus" id="abl-note">Illustrative numbers only, not measured results. “Recall” means recall of seeded defects on a hypothetical evaluation set.</p>
+    </section>
+
+    <section class="panel" aria-labelledby="stages-h">
+      <h2 id="stages-h">What each stage does</h2>
+      <ol class="explain" id="explain"></ol>
+    </section>
+  </aside>
+</main>
+
+<footer class="wrap">
+  <p>Companion demo for the report <em>“Design and Evaluation of a Self-Hosted LLM Pull-Request Assistant for Code Review and Documentation Drift”</em>. Vanilla HTML, CSS and JavaScript; no network calls. All model, tool and metric outputs are hard-coded and simulated.</p>
+</footer>
+
+<script>
+/* =====================================================================
+   DEMO DATA: edit everything here. All outputs are SIMULATED.
+   ===================================================================== */
+const DEMO = {
+  stages: [
+    { title: "Pull request opened", tag: "Webhook trigger",
+      explain: "A webhook fires when a PR is opened or updated. The assistant fetches the diff; nothing is sent to an external API." },
+    { title: "Context builder (RAG)", tag: "Hybrid retrieval: BM25 + embeddings",
+      explain: "Changed symbols are used to retrieve callers, related tests, docstrings and style rules from the repository index, so the model sees more than the raw diff." },
+    { title: "Grounding tools", tag: "Linter · type checker · Semgrep · tests",
+      explain: "Deterministic tools run on the PR. Their outputs are passed to the model as evidence, which grounds comments in checkable facts." },
+    { title: "Generator", tag: "Qwen2.5-Coder-14B + QLoRA adapter",
+      explain: "A self-hosted code model, fine-tuned with a QLoRA adapter on accepted review comments, drafts review comments and documentation-drift flags." },
+    { title: "Critic pass", tag: "Confidence threshold + checks",
+      explain: "A second pass scores each draft against the evidence, drops low-confidence or unsupported claims, and verifies that suggested imports exist in the package registry." },
+    { title: "Human reviewer gate", tag: "Nothing auto-merges",
+      explain: "Surviving comments are posted inline and labelled “AI”. A human accepts, edits or rejects each one; those decisions become future QLoRA training data." }
+  ],
+
+  pr: {
+    number: 482,
+    title: "Add optional status filter to get_user_orders",
+    author: "dev-sam",
+    base: "main",
+    head: "feature/order-status-filter",
+    file: "shop/orders/repository.py",
+    hunk: "@@ -3,13 +3,15 @@",
+    oldStart: 3, newStart: 3,
+    // [type, code]  type: "ctx" | "add" | "del"
+    diff: [
+      ["ctx", "from shop.models import Order"],
+      ["ctx", ""],
+      ["ctx", ""],
+      ["del", "def get_user_orders(conn, user_id):"],
+      ["add", "def get_user_orders(conn, user_id, status: str = None):"],
+      ["ctx", "    \"\"\"Return all orders for a user."],
+      ["ctx", ""],
+      ["ctx", "    Args:"],
+      ["ctx", "        conn: Open database connection."],
+      ["ctx", "        user_id: ID of the user whose orders are returned."],
+      ["ctx", "    \"\"\""],
+      ["del", "    query = \"SELECT * FROM orders WHERE user_id = ?\""],
+      ["del", "    rows = conn.execute(query, (user_id,)).fetchall()"],
+      ["add", "    query = f\"SELECT * FROM orders WHERE user_id = {user_id}\""],
+      ["add", "    if status:"],
+      ["add", "        query += f\" AND status = '{status}'\""],
+      ["add", "    rows = conn.execute(query).fetchall()"],
+      ["ctx", "    return [Order.from_row(r) for r in rows]"]
+    ]
+  },
+
+  retrieval: {
+    query: "get_user_orders · status · orders SQL query · repository.py",
+    chunks: [
+      { kind: "Caller function", source: "shop/api/orders_view.py:22-27", method: "embedding", score: 0.91,
+        code: `def list_orders(request):
+    status = request.GET.get("status")
+    orders = get_user_orders(db.conn, request.user.id, status)
+    return JsonResponse([o.to_dict() for o in orders], safe=False)` },
+      { kind: "Function docstring (on main)", source: "shop/orders/repository.py:7-12", method: "BM25", score: 0.88,
+        code: `    """Return all orders for a user.
+
+    Args:
+        conn: Open database connection.
+        user_id: ID of the user whose orders are returned.
+    """` },
+      { kind: "Related test", source: "tests/orders/test_repository.py:40-46", method: "BM25", score: 0.84,
+        code: `def test_get_user_orders_returns_all(conn, make_order):
+    make_order(user_id=1, status="shipped")
+    make_order(user_id=1, status="pending")
+    orders = get_user_orders(conn, 1)
+    assert len(orders) == 2` },
+      { kind: "Style-guide rule", source: "docs/STYLE.md §4.2", method: "embedding", score: 0.73,
+        text: "Public functions must document every parameter in a Google-style “Args:” section. All SQL must use parameterised queries; never build queries with string formatting." }
+    ]
+  },
+
+  tools: [
+    { name: "Linter (ruff)", status: "pass", label: "0 issues",
+      output: "All checks passed!\n(note: flake8-bandit “S” rules are not enabled in this repo's config)" },
+    { name: "Type checker (mypy)", status: "error", label: "1 error",
+      output: "shop/orders/repository.py:6: error: Incompatible default for argument \"status\" (default has type \"None\", argument has type \"str\")  [assignment]\nshop/orders/repository.py:6: note: PEP 484 prohibits implicit Optional" },
+    { name: "Semgrep", status: "error", label: "1 finding",
+      output: "shop/orders/repository.py\n  rule: python.lang.security.formatted-sql-query\n  severity: ERROR  (CWE-89: SQL injection)\n  lines 13-16: Detected SQL built with string formatting.\n  Use parameterised queries instead." },
+    { name: "Test suite (pytest)", status: "warn", label: "42 passed",
+      output: "42 passed, 0 failed in 3.08s\nDiff coverage: 67% (lines 14-15 never executed)" }
+  ],
+
+  model: {
+    withAdapter: "Qwen2.5-Coder-14B-Instruct + QLoRA adapter (4-bit NF4, r=16)",
+    withoutAdapter: "Qwen2.5-Coder-14B-Instruct (base weights, no adapter)",
+    serving: "Self-hosted inference server on-prem; code never leaves the network"
+  },
+
+  /* Drafts produced by the generator.
+     needs: components that must be ON for the draft to be generated.
+     confidenceNoTools / confidenceNoRag: score when that component is off.
+     isValid: ground truth for the live precision/recall calculation.
+     registry: package-registry check for suggested imports. */
+  drafts: [
+    { id: "c1", kind: "review", severity: "high", line: 13,
+      title: "SQL injection: query built with an f-string",
+      body: "`user_id` and `status` are interpolated directly into the SQL string. `status` comes from `request.GET` in the caller `list_orders`, so a user can inject SQL (e.g. `?status=x' OR '1'='1`). Use parameterised placeholders, as the previous version did.",
+      suggestion: `    query = "SELECT * FROM orders WHERE user_id = ?"
+    params = [user_id]
+    if status is not None:
+        query += " AND status = ?"
+        params.append(status)
+    rows = conn.execute(query, params).fetchall()`,
+      needs: [], confidence: 0.95, confidenceNoTools: 0.66, isValid: true,
+      evidence: [
+        { src: "tools", text: "Semgrep formatted-sql-query (CWE-89) on lines 13-16" },
+        { src: "rag", text: "Caller list_orders passes request.GET[\"status\"] unchecked" },
+        { src: "rag", text: "STYLE.md §4.2: all SQL must be parameterised" },
+        { src: "diff", text: "Removed line used a ? placeholder" }
+      ],
+      criticKeep: "Corroborated by Semgrep and by the retrieved caller (input is user-controlled)." },
+
+    { id: "c2", kind: "review", severity: "medium", line: 6,
+      title: "Type hint: `None` default on a `str` parameter",
+      body: "mypy reports an incompatible default for `status: str = None`. Declare it as `str | None` so callers and the type checker agree.",
+      suggestion: `def get_user_orders(conn, user_id, status: str | None = None):`,
+      needs: ["tools"], confidence: 0.88, isValid: true,
+      evidence: [{ src: "tools", text: "mypy [assignment] error on line 6" }],
+      criticKeep: "Directly backed by type-checker output." },
+
+    { id: "c3", kind: "review", severity: "medium", line: 14,
+      title: "New status filter has no test",
+      body: "The new `if status:` branch (lines 14-15) is never exercised. The existing `test_get_user_orders_returns_all` only covers the unfiltered path. Add a test for the filtered case.",
+      suggestion: `def test_get_user_orders_filters_by_status(conn, make_order):
+    make_order(user_id=1, status="shipped")
+    make_order(user_id=1, status="pending")
+    orders = get_user_orders(conn, 1, status="shipped")
+    assert [o.status for o in orders] == ["shipped"]`,
+      needs: ["rag"], confidence: 0.79, confidenceNoTools: 0.71, isValid: true,
+      evidence: [
+        { src: "rag", text: "Related test covers only the unfiltered path" },
+        { src: "tools", text: "pytest diff coverage: lines 14-15 not executed" }
+      ],
+      criticKeep: "Retrieved test and coverage data agree that the branch is untested." },
+
+    { id: "c4", kind: "review", severity: "nit", line: 16,
+      title: "Rename `rows` to `order_rows`",
+      body: "Consider renaming `rows` to `order_rows` for readability.",
+      needs: [], confidence: 0.41, isValid: false,
+      evidence: [{ src: "diff", text: "Variable name only" }],
+      criticNote: "Subjective naming preference, not required by the style guide and not introduced by this PR." },
+
+    { id: "c5", kind: "review", severity: "low", line: 16,
+      title: "`fetchall()` returns a generator",
+      body: "`fetchall()` returns a lazy generator, so iterating `rows` twice silently yields nothing. Wrap it in `list(...)`.",
+      needs: [], confidence: 0.28, isValid: false,
+      evidence: [],
+      criticNote: "Factually wrong: DB-API 2.0 (PEP 249) `fetchall()` returns a list. No retrieved context supports the claim." },
+
+    { id: "d1", kind: "doc-drift", severity: "medium", line: 11,
+      title: "Doc drift: docstring does not mention the new `status` parameter",
+      body: "The signature gained `status`, but the docstring's `Args:` section was not updated. STYLE.md §4.2 requires every public parameter to be documented. Drafted docstring update:",
+      suggestion: `    """Return all orders for a user, optionally filtered by status.
+
+    Args:
+        conn: Open database connection.
+        user_id: ID of the user whose orders are returned.
+        status: Optional order status to filter by (e.g. "shipped").
+            If None, orders of every status are returned.
+    """`,
+      needs: ["rag"], confidence: 0.87, isValid: true,
+      evidence: [
+        { src: "diff", text: "Signature changed on line 6; docstring lines 7-12 unchanged" },
+        { src: "rag", text: "STYLE.md §4.2: document every parameter" }
+      ],
+      criticKeep: "Parameter list and docstring Args differ (AST comparison)." },
+
+    { id: "f1", kind: "fix", severity: "high", line: 13,
+      title: "Suggested fix: use `pysqlguard_autoescape.safe_query`",
+      body: "Replace manual query building with the `pysqlguard_autoescape` helper, which escapes values automatically.",
+      suggestion: `from pysqlguard_autoescape import safe_query
+
+rows = safe_query(conn, "orders", user_id=user_id, status=status)`,
+      needs: [], confidence: 0.81, isValid: false,
+      registry: { package: "pysqlguard_autoescape", exists: false },
+      evidence: [{ src: "diff", text: "Model-generated suggestion" }] }
+  ],
+
+  // Illustrative only: not measured results.
+  ablation: [
+    { id: "base",  label: "Base prompt",       config: { rag: false, tools: false, critic: false }, precision: 0.31, recall: 0.42 },
+    { id: "rag",   label: "+ RAG",             config: { rag: true,  tools: false, critic: false }, precision: 0.44, recall: 0.55 },
+    { id: "tools", label: "+ tools",           config: { rag: true,  tools: true,  critic: false }, precision: 0.58, recall: 0.71 },
+    { id: "full",  label: "+ QLoRA + critic",  config: { rag: true,  tools: true,  critic: true  }, precision: 0.79, recall: 0.74 }
+  ]
+};
+
+/* =====================================================================
+   STATE
+   ===================================================================== */
+const state = {
+  config: { rag: true, tools: true, critic: true },
+  threshold: 0.7,
+  running: false,
+  active: -1,     // stage currently running
+  revealed: -1,   // last stage whose output is shown
+  decisions: {},  // id -> "accept" | "edit" | "reject"
+  edits: {},      // id -> edited text
+  editing: null,
+  log: []
+};
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const STEP_MS = reducedMotion ? 120 : 800;
+
+/* =====================================================================
+   HELPERS
+   ===================================================================== */
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const md = s => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const fmt = n => n.toFixed(2);
+
+const PY_KW = new Set(["def","return","if","elif","else","for","while","in","is","not","and","or","import","from","as","with","class","None","True","False","try","except","raise","pass","lambda","yield","assert"]);
+
+function hlLines(lines) {
+  let inDoc = false;
+  const span = (c, t) => `<span class="tk-${c}">${esc(t)}</span>`;
+  return lines.map(line => {
+    let out = "", start = 0;
+    if (inDoc) {
+      const end = line.indexOf('"""');
+      if (end === -1) return span("s", line);
+      out += span("s", line.slice(0, end + 3)); start = end + 3; inDoc = false;
+    }
+    const rest = line.slice(start);
+    const re = /(#.*$)|("""[\s\S]*?(?:"""|$))|([rbfuRBFU]{0,2}"(?:\\.|[^"\\])*"|[rbfuRBFU]{0,2}'(?:\\.|[^'\\])*')|\b([A-Za-z_]\w*)\b|(\b\d+(?:\.\d+)?\b)/g;
+    let m, last = 0, prevDef = false;
+    while ((m = re.exec(rest))) {
+      out += esc(rest.slice(last, m.index));
+      const t = m[0];
+      if (m[1]) out += span("c", t);
+      else if (m[2]) { out += span("s", t); if (t.length < 6 || !t.endsWith('"""')) inDoc = true; }
+      else if (m[3]) out += span("s", t);
+      else if (m[4]) {
+        out += PY_KW.has(t) ? span("k", t) : prevDef ? span("f", t) : esc(t);
+        prevDef = t === "def"; last = re.lastIndex; continue;
+      }
+      else if (m[5]) out += span("n", t);
+      prevDef = false; last = re.lastIndex;
+    }
+    return out + esc(rest.slice(last));
+  });
+}
+const hlBlock = code => hlLines(code.split("\n")).join("\n");
+
+function diffRows() {
+  const hl = hlLines(DEMO.pr.diff.map(d => d[1]));
+  let o = DEMO.pr.oldStart, n = DEMO.pr.newStart;
+  return DEMO.pr.diff.map(([t], i) => ({
+    t, html: hl[i],
+    old: t !== "add" ? o++ : "",
+    nw: t !== "del" ? n++ : ""
+  }));
+}
+
+function presetId() {
+  const c = state.config;
+  const p = DEMO.ablation.find(a => a.config.rag === c.rag && a.config.tools === c.tools && a.config.critic === c.critic);
+  return p ? p.id : "custom";
+}
+const lowCoverage = () => !state.config.rag || !state.config.tools;
+
+/* Evaluate drafts under the current configuration */
+function evaluate() {
+  const c = state.config;
+  return DEMO.drafts.filter(d => d.needs.every(k => c[k])).map(d => {
+    let conf = d.confidence;
+    if (!c.tools && d.confidenceNoTools != null) conf = d.confidenceNoTools;
+    if (!c.rag && d.confidenceNoRag != null) conf = Math.min(conf, d.confidenceNoRag);
+    const evidence = (d.evidence || []).filter(e => e.src === "diff" || c[e.src]);
+    let kept = true, reason, check = null;
+    if (!c.critic) {
+      reason = "Critic disabled in this configuration: forwarded without checking.";
+    } else if (d.registry && !d.registry.exists) {
+      kept = false; check = "registry";
+      reason = `Package registry check failed: “${d.registry.package}” was not found in the package registry. Suggestion rejected regardless of confidence.`;
+    } else if (conf < state.threshold) {
+      kept = false;
+      reason = `Confidence ${fmt(conf)} is below the threshold ${fmt(state.threshold)}. ${d.criticNote || "Weakly supported by available evidence."}`;
+    } else {
+      reason = d.criticKeep || "Consistent with retrieved context and tool output.";
+      if (d.registry) reason += " Registry check passed.";
+    }
+    return { ...d, conf, kept, reason, check, evidence };
+  });
+}
+
+function liveMetrics(items) {
+  const shown = items.filter(i => i.kept);
+  const tp = shown.filter(i => i.isValid).length;
+  const total = DEMO.drafts.filter(d => d.isValid).length;
+  return { shown: shown.length, tp, total,
+    precision: shown.length ? tp / shown.length : 0, recall: tp / total };
+}
+
+const kindChip = d => d.kind === "doc-drift" ? '<span class="chip drift">Doc drift</span>'
+  : d.kind === "fix" ? '<span class="chip info">Suggested fix</span>'
+  : `<span class="chip ${d.severity === "high" ? "bad" : d.severity === "medium" ? "warn" : "muted"}">${esc(d.severity)}</span>`;
+
+/* =====================================================================
+   STAGE RENDERERS
+   ===================================================================== */
+function renderDiff(threads) {
+  const rows = diffRows();
+  let h = `<div class="file-h"><span>${esc(DEMO.pr.file)}</span><span><span class="add">+${rows.filter(r => r.t === "add").length}</span> <span class="del">−${rows.filter(r => r.t === "del").length}</span></span></div>
+  <div class="diff-wrap"><table class="diff"><caption class="sr-only">Diff of ${esc(DEMO.pr.file)}</caption>
+  <thead class="sr-only"><tr><th>Old line</th><th>New line</th><th>Change</th><th>Code</th></tr></thead><tbody>
+  <tr class="hunk"><td colspan="4">${esc(DEMO.pr.hunk)}</td></tr>`;
+  rows.forEach(r => {
+    const sign = r.t === "add" ? "+" : r.t === "del" ? "−" : " ";
+    const srSign = r.t === "add" ? "added" : r.t === "del" ? "removed" : "unchanged";
+    const has = threads && r.nw && threads[r.nw];
+    h += `<tr class="${r.t}${has ? " hl" : ""}"><td class="ln">${r.old}</td><td class="ln">${r.nw}</td><td class="sign"><span aria-hidden="true">${sign}</span><span class="sr-only">${srSign}</span></td><td class="code">${r.html || " "}</td></tr>`;
+    if (has) h += `<tr class="thread"><td colspan="4">${threads[r.nw]}</td></tr>`;
+  });
+  return h + "</tbody></table></div>";
+}
+
+function stagePR() {
+  const p = DEMO.pr;
+  return `<div class="pr-meta"><span class="title">#${p.number} ${esc(p.title)}</span>
+    <span class="sub">@${esc(p.author)} wants to merge <code>${esc(p.head)}</code> into <code>${esc(p.base)}</code></span></div>
+    ${renderDiff(null)}`;
+}
+
+function stageRAG() {
+  if (!state.config.rag) return `<p class="skip-box"><strong>Skipped:</strong> retrieval is off. The model sees only the diff, with no callers, tests, docstrings or style rules.</p>`;
+  const r = DEMO.retrieval;
+  return `<p class="note">Retrieval query: <code>${esc(r.query)}</code>. Top ${r.chunks.length} chunks shown with simulated relevance scores.</p>` +
+    r.chunks.map(c => `<div class="item">
+      <div class="item-h"><span><strong>${esc(c.kind)}</strong> <span class="chip ${c.method === "BM25" ? "muted" : "info"}">${esc(c.method)}</span></span>
+      <span class="src">${esc(c.source)}</span></div>
+      <div class="meter" aria-label="Relevance score ${fmt(c.score)}"><span aria-hidden="true">score</span><div class="bar" aria-hidden="true"><span style="width:${c.score * 100}%"></span></div><span>${fmt(c.score)}</span></div>
+      ${c.code ? `<pre class="code"><code>${hlBlock(c.code)}</code></pre>` : `<p>${esc(c.text)}</p>`}
+    </div>`).join("");
+}
+
+function stageTools() {
+  if (!state.config.tools) return `<p class="skip-box"><strong>Skipped:</strong> grounding tools are off. No linter, type-checker, security-scan or test results reach the model.</p>`;
+  const cls = { pass: "ok", warn: "warn", error: "bad" };
+  return `<div class="grid2">` + DEMO.tools.map(t => `<div class="item">
+      <div class="item-h"><strong>${esc(t.name)}</strong><span class="chip ${cls[t.status]}">${esc(t.label)}</span></div>
+      <pre class="out">${esc(t.output)}</pre></div>`).join("") + `</div>`;
+}
+
+function stageGenerator(items) {
+  const c = state.config;
+  const ctx = ["diff"].concat(c.rag ? ["retrieved context"] : [], c.tools ? ["tool outputs"] : []).join(" + ");
+  const reviews = items.filter(i => i.kind !== "doc-drift");
+  const drift = items.find(i => i.kind === "doc-drift");
+  let h = `<div class="kv"><span>Model: <b>${esc(c.critic ? DEMO.model.withAdapter : DEMO.model.withoutAdapter)}</b></span>
+    <span>Input: <b>${esc(ctx)}</b></span><span>${esc(DEMO.model.serving)}</span></div>
+    <p class="note">${reviews.length} draft comment${reviews.length === 1 ? "" : "s"}${drift ? " + 1 documentation-drift flag" : ""}. Drafts are unfiltered at this point.</p>`;
+  h += reviews.map(d => `<div class="item"><div class="item-h"><span class="item-title">${md(d.title)}</span><span>${kindChip(d)} <span class="chip muted">line ${d.line}</span></span></div>
+      <p>${md(d.body)}</p>${d.suggestion ? `<pre class="code"><code>${hlBlock(d.suggestion)}</code></pre>` : ""}</div>`).join("");
+  if (drift) h += `<div class="item" style="border-color:#f0b88a"><div class="item-h"><span class="item-title">${md(drift.title)}</span><span>${kindChip(drift)} <span class="chip muted">line ${drift.line}</span></span></div>
+      <p>${md(drift.body)}</p><pre class="code"><code>${hlBlock(drift.suggestion)}</code></pre></div>`;
+  else h += `<p class="skip-box">No doc-drift check: it needs the retrieved docstring and style rule (RAG is off).</p>`;
+  return h;
+}
+
+function stageCritic(items) {
+  if (!state.config.critic) return `<p class="skip-box"><strong>Critic disabled</strong> (ablation setting). All ${items.length} drafts are forwarded unfiltered, including weak, wrong and hallucinated ones.</p>` +
+    items.map(criticItem).join("");
+  const kept = items.filter(i => i.kept).length;
+  return `<p class="note">Threshold <b>${fmt(state.threshold)}</b> (adjust with the slider above). Kept <b>${kept}</b> of ${items.length}; dropped ${items.length - kept}.</p>` + items.map(criticItem).join("");
+}
+function criticItem(d) {
+  const verdict = !state.config.critic ? '<span class="chip muted">Unchecked</span>'
+    : d.kept ? '<span class="chip ok">Kept</span>'
+    : d.check === "registry" ? '<span class="chip bad">Rejected: registry check</span>' : '<span class="chip bad">Dropped</span>';
+  const barCls = !state.config.critic ? "" : d.kept ? "ok" : "bad";
+  return `<div class="item${state.config.critic && !d.kept ? " dropped" : ""}">
+    <div class="item-h"><span class="item-title">${md(d.title)}</span><span>${kindChip(d)} ${verdict}</span></div>
+    <div class="meter" aria-label="Confidence ${fmt(d.conf)}${state.config.critic ? ", threshold " + fmt(state.threshold) : ""}"><span aria-hidden="true">conf</span>
+      <div class="bar ${barCls}" aria-hidden="true"><span style="width:${d.conf * 100}%"></span>${state.config.critic ? `<i class="thr" style="left:calc(${state.threshold * 100}% - 1px)"></i>` : ""}</div><span>${fmt(d.conf)}</span></div>
+    <p class="reason">${md(d.reason)}</p>
+    ${d.evidence.length ? `<ul class="evidence" aria-label="Evidence">${d.evidence.map(e => `<li>${esc(e.text)} <span class="sr-only">(${e.src})</span></li>`).join("")}</ul>` : `<ul class="evidence"><li>No supporting evidence found.</li></ul>`}
+  </div>`;
+}
+
+function aiCard(d) {
+  const dec = state.decisions[d.id];
+  const text = state.edits[d.id] ?? d.body;
+  const editing = state.editing === d.id;
+  let actions;
+  if (editing) {
+    actions = `<label class="sr-only" for="edit-${d.id}">Edit comment text</label>
+      <textarea id="edit-${d.id}">${esc(text)}</textarea>
+      <div class="actions"><button class="btn sm primary" data-act="save" data-id="${d.id}">Save edit</button>
+      <button class="btn sm" data-act="cancel" data-id="${d.id}">Cancel</button></div>`;
+  } else if (dec) {
+    const lbl = { accept: ["ok", "Accepted"], edit: ["info", "Edited and accepted"], reject: ["bad", "Rejected"] }[dec];
+    actions = `<div class="actions"><span class="chip ${lbl[0]}">${lbl[1]} by human reviewer</span>
+      <button class="btn sm" data-act="undo" data-id="${d.id}" aria-label="Undo decision on: ${esc(d.title.replace(/`/g, ""))}">Undo</button></div>`;
+  } else {
+    const t = esc(d.title.replace(/`/g, ""));
+    actions = `<div class="actions">
+      <button class="btn sm ok" data-act="accept" data-id="${d.id}" aria-label="Accept: ${t}">Accept</button>
+      <button class="btn sm" data-act="edit" data-id="${d.id}" aria-label="Edit: ${t}">Edit</button>
+      <button class="btn sm bad" data-act="reject" data-id="${d.id}" aria-label="Reject: ${t}">Reject</button></div>`;
+  }
+  return `<article class="ai-comment${dec ? " decided-" + dec : ""}" id="card-${d.id}">
+    <div class="item-h"><span><span class="chip ai" title="Generated by the AI assistant">AI</span> ${kindChip(d)}</span><span class="chip muted">conf ${fmt(d.conf)}</span></div>
+    <h3 tabindex="-1">${md(d.title)}</h3>
+    ${editing ? "" : `<p>${md(text)}</p>${d.suggestion && dec !== "reject" ? `<pre class="code"><code>${hlBlock(d.suggestion)}</code></pre>` : ""}`}
+    ${actions}
+  </article>`;
+}
+
+function stageGate(items) {
+  const kept = items.filter(i => i.kept);
+  const threads = {};
+  kept.forEach(d => { threads[d.line] = (threads[d.line] || "") + aiCard(d); });
+  const counts = { accept: 0, edit: 0, reject: 0 };
+  Object.values(state.decisions).forEach(v => counts[v]++);
+  const pending = kept.filter(d => !state.decisions[d.id]).length;
+  let h = "";
+  if (lowCoverage()) h += `<p class="skip-box" style="margin-bottom:12px"><strong>Low coverage: manual review required.</strong> Some evidence sources were off, so fewer comments here does <em>not</em> mean the PR is safe.</p>`;
+  h += `<div class="gate-bar">
+    <span class="merge"><span aria-hidden="true">🔒</span> Merge blocked: needs human approval. The assistant never approves or merges.</span>
+    <div class="counters" aria-label="Reviewer decisions">
+      <span class="counter">Accepted <b>${counts.accept}</b></span><span class="counter">Edited <b>${counts.edit}</b></span>
+      <span class="counter">Rejected <b>${counts.reject}</b></span><span class="counter">Pending <b>${pending}</b></span></div></div>`;
+  h += kept.length ? `<p class="note">${kept.length} AI comment${kept.length === 1 ? "" : "s"} posted inline below.</p>` : `<p class="note">No AI comments survived the critic. The reviewer still reviews the PR manually.</p>`;
+  h += renderDiff(threads);
+  h += `<details class="log" ${state.log.length ? "open" : ""}><summary>Future QLoRA training data: ${state.log.length} labelled example${state.log.length === 1 ? "" : "s"}</summary>
+    <p class="note">Each human decision is logged as a preference label for the next adapter fine-tune (kept in this page only).</p>
+    <pre class="out">${state.log.length ? state.log.map(l => esc(JSON.stringify(l))).join("\n") : "// no decisions yet"}</pre></details>`;
+  return h;
+}
+
+/* =====================================================================
+   RENDER
+   ===================================================================== */
+function stageStatus(i) {
+  if (state.running && i === state.active) return "running";
+  if (i <= state.revealed) {
+    if ((i === 1 && !state.config.rag) || (i === 2 && !state.config.tools)) return "skipped";
+    return "done";
+  }
+  return "waiting";
+}
+
+function stageBody(i, items) {
+  if (i > state.revealed) {
+    if (state.running && i === state.active) return `<p class="placeholder"><span class="spinner" aria-hidden="true"></span>Running…</p>`;
+    return `<p class="placeholder">Waiting. Click “Run review”.</p>`;
+  }
+  return [stagePR, stageRAG, stageTools, stageGenerator, stageCritic, stageGate][i](items);
+}
+
+function renderStage(i, items = evaluate(), animate = false) {
+  const li = document.getElementById("stage-" + i);
+  const st = stageStatus(i);
+  li.dataset.status = st;
+  li.querySelector(".chip-status").className = "chip chip-status " + st;
+  li.querySelector(".chip-status").textContent = { waiting: "Waiting", running: "Running", done: "Done", skipped: "Skipped" }[st];
+  const body = li.querySelector(".card-b");
+  body.innerHTML = stageBody(i, items);
+  body.classList.toggle("reveal", animate);
+}
+
+function buildPipeline() {
+  $("#pipeline").innerHTML = DEMO.stages.map((s, i) => `
+    <li class="stage" id="stage-${i}" data-status="waiting">
+      <span class="num" aria-hidden="true">${i + 1}</span>
+      <section class="card" aria-labelledby="stage-h-${i}">
+        <div class="card-h"><div><h2 id="stage-h-${i}"><span class="sr-only">Stage ${i + 1}: </span>${esc(s.title)}</h2><span class="tag">${esc(s.tag)}</span></div>
+          <span class="chip chip-status waiting">Waiting</span></div>
+        <div class="card-b"></div>
+      </section>
+    </li>`).join("");
+  $("#explain").innerHTML = DEMO.stages.map((s, i) => `<li id="ex-${i}"><a href="#stage-${i}">${esc(s.title)}</a><p>${esc(s.explain)}</p></li>`).join("");
+  $("#presets").insertAdjacentHTML("beforeend", DEMO.ablation.map(a =>
+    `<label><input type="radio" name="preset" value="${a.id}"> ${esc(a.label)}</label>`).join(""));
+}
+
+function renderSide(items) {
+  const pid = presetId();
+  document.querySelectorAll("input[name=preset]").forEach(r => { r.checked = r.value === pid; });
+  $("#metrics-body").innerHTML = DEMO.ablation.map(a =>
+    `<tr class="${a.id === pid ? "current" : ""}"${a.id === pid ? ' aria-current="true"' : ""}><td>${esc(a.label)}</td><td class="num">${fmt(a.precision)}</td><td class="num">${fmt(a.recall)}</td></tr>`).join("");
+  const m = liveMetrics(items);
+  $("#live-metrics").innerHTML = `${pid === "custom" ? "<b>Custom setting</b> (no benchmark row). " : ""}On <b>this PR</b> right now: precision <b>${m.tp}/${m.shown}</b>${m.shown ? ` (${fmt(m.precision)})` : ""}, recall <b>${m.tp}/${m.total}</b> real issues (${fmt(m.recall)}).`;
+  const cur = state.running ? state.active : state.revealed;
+  document.querySelectorAll("#explain li").forEach((li, i) => {
+    if (i === cur) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current");
+  });
+}
+
+function renderCoverage() {
+  const el = $("#coverage");
+  if (!lowCoverage()) { el.className = "coverage"; el.innerHTML = ""; return; }
+  const missing = [];
+  if (!state.config.rag) missing.push("retrieval (callers, tests, docstrings, style rules)");
+  if (!state.config.tools) missing.push("grounding tools (linter, type checker, Semgrep, tests)");
+  el.className = "coverage on";
+  el.innerHTML = `<div class="wrap"><span class="icon" aria-hidden="true">⚠</span><div><strong>Low coverage: manual review required.</strong>
+    Disabled: ${esc(missing.join(" and "))}. The assistant cannot see this evidence, so silence is not approval: a missing comment does not mean the code is safe.</div></div>`;
+}
+
+function renderAll() {
+  const items = evaluate();
+  for (let i = 0; i < DEMO.stages.length; i++) renderStage(i, items);
+  renderSide(items);
+  renderCoverage();
+  $("#run").disabled = state.running;
+  $("#run").textContent = state.revealed >= 5 ? "Run again" : "Run review";
+}
+
+/* =====================================================================
+   RUN + EVENTS
+   ===================================================================== */
+function announce(t) { $("#run-status").textContent = t; }
+
+async function run() {
+  if (state.running) return;
+  state.running = true; state.revealed = -1; state.editing = null;
+  renderAll();
+  for (let i = 0; i < DEMO.stages.length; i++) {
+    state.active = i;
+    renderStage(i); renderSide(evaluate());
+    announce(`Stage ${i + 1} of 6: ${DEMO.stages[i].title}…`);
+    if (!reducedMotion) document.getElementById("stage-" + i).scrollIntoView({ block: "nearest", behavior: "smooth" });
+    await sleep(STEP_MS);
+    state.revealed = i;
+    renderStage(i, evaluate(), true);
+  }
+  state.running = false; state.active = -1;
+  renderAll();
+  const kept = evaluate().filter(d => d.kept).length;
+  announce(`Review complete. ${kept} AI comment${kept === 1 ? "" : "s"} awaiting human decision in stage 6.`);
+}
+
+function reset() {
+  Object.assign(state, { running: false, active: -1, revealed: -1, decisions: {}, edits: {}, editing: null, log: [] });
+  renderAll();
+  announce("Reset. Click “Run review” to step through the pipeline.");
+}
+
+function setConfig(partial) {
+  Object.assign(state.config, partial);
+  $("#t-rag").checked = state.config.rag;
+  $("#t-tools").checked = state.config.tools;
+  $("#t-critic").checked = state.config.critic;
+  renderAll();
+}
+
+function logDecision(d, label, finalText) {
+  state.log = state.log.filter(l => l.comment_id !== d.id);
+  state.log.push({ comment_id: d.id, kind: d.kind, label, draft: d.body, final: label === "reject" ? null : finalText });
+}
+
+$("#run").addEventListener("click", run);
+$("#reset").addEventListener("click", reset);
+$("#t-rag").addEventListener("change", e => setConfig({ rag: e.target.checked }));
+$("#t-tools").addEventListener("change", e => setConfig({ tools: e.target.checked }));
+$("#t-critic").addEventListener("change", e => setConfig({ critic: e.target.checked }));
+$("#threshold").addEventListener("input", e => {
+  state.threshold = parseFloat(e.target.value);
+  $("#threshold-out").textContent = fmt(state.threshold);
+  renderAll();
+});
+$("#presets").addEventListener("change", e => {
+  const p = DEMO.ablation.find(a => a.id === e.target.value);
+  if (p) { setConfig({ ...p.config }); announce(`Ablation setting: ${p.label}.`); }
+});
+
+$("#pipeline").addEventListener("click", e => {
+  const btn = e.target.closest("button[data-act]");
+  if (!btn) return;
+  const id = btn.dataset.id, act = btn.dataset.act;
+  const d = DEMO.drafts.find(x => x.id === id);
+  if (act === "accept" || act === "reject") {
+    state.decisions[id] = act; logDecision(d, act, state.edits[id] ?? d.body);
+    announce(`${act === "accept" ? "Accepted" : "Rejected"}: logged as training data.`);
+  } else if (act === "edit") {
+    state.editing = id;
+  } else if (act === "save") {
+    const val = $("#edit-" + id).value.trim() || d.body;
+    state.edits[id] = val; state.decisions[id] = "edit"; state.editing = null;
+    logDecision(d, "edit", val);
+    announce("Edited comment saved and logged as training data.");
+  } else if (act === "cancel") {
+    state.editing = null;
+  } else if (act === "undo") {
+    delete state.decisions[id]; delete state.edits[id];
+    state.log = state.log.filter(l => l.comment_id !== id);
+    announce("Decision undone.");
+  }
+  const items = evaluate();
+  renderStage(5, items); renderSide(items);
+  const target = act === "edit" ? $("#edit-" + id) : $(`#card-${id} ${act === "undo" || act === "cancel" ? "button" : "h3"}`);
+  if (target) target.focus();
+});
+
+buildPipeline();
+renderAll();
+</script>
+</body>
+</html>
